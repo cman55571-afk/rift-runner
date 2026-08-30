@@ -1,29 +1,30 @@
-# RIFT RUNNER
+# Rift Runner V3 - 3D Foundation
 
-A browser-based futuristic endless runner prototype.
+This is the first 3D rebuild of Rift Runner.
 
-## Files
+It uses Three.js 0.185.1 from jsDelivr. Three.js officially supports importing from a CDN for static-hosting setups, and GitHub Pages can serve these files.
 
-- index.html - screens and game UI
-- style.css - visual design
-- game.js - game logic
-- assets/ - reserved for future art/audio
+## Current V3.0 features
 
-## Run locally
+- Real WebGL 3D scene
+- Third-person camera
+- 3D player built from primitives
+- 3D road
+- Three lanes
+- Lane switching
+- Jumping
+- 3D obstacles
+- Futuristic city blocks
+- Lighting, fog and shadows
+- Increasing speed and level
+- Pause/restart
+- Mobile touch buttons
+- Local high score
 
-Open index.html in a modern browser.
+## GitHub Pages
 
-For a production build, host the folder on a static web host.
+Replace the existing `index.html`, `style.css`, and `game.js` in the repository with these V3 files, then commit the changes.
 
-## Important
+No build step is required for this prototype because the browser imports Three.js from the CDN.
 
-This prototype stores the high score locally in the player's browser. It does not have an online leaderboard or server-side anti-cheat yet.
-
-For a commercial release, add:
-- server-side score validation
-- online accounts/leaderboards
-- original music and sound
-- licensed/original artwork
-- privacy policy and terms
-- analytics only if appropriate
-- payment/store integration
+For a commercial release, we should later move to a proper build setup, add original/licensed 3D assets, audio, server-side score validation, and production optimization.

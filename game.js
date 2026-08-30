@@ -1,420 +1,389 @@
-(() => {
-  "use strict";
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js";
 
-  const canvas = document.getElementById("game");
-  const ctx = canvas.getContext("2d");
-  const W = canvas.width;
-  const H = canvas.height;
-  const groundY = 430;
+"use strict";
 
-  const screens = {
-    menu: document.getElementById("menu"),
-    game: document.getElementById("gameScreen"),
-    over: document.getElementById("gameOver")
-  };
+const menu = document.getElementById("menu");
+const gameScreen = document.getElementById("game");
+const over = document.getElementById("over");
+const scoreEl = document.getElementById("score");
+const levelEl = document.getElementById("level");
+const bestEl = document.getElementById("best");
+const finalScoreEl = document.getElementById("finalScore");
+const finalBestEl = document.getElementById("finalBest");
+const finalLevelEl = document.getElementById("finalLevel");
+const message = document.getElementById("message");
+const pause = document.getElementById("pause");
 
-  const scoreEl = document.getElementById("score");
-  const levelEl = document.getElementById("level");
-  const energyEl = document.getElementById("energy");
-  const menuHighScoreEl = document.getElementById("menuHighScore");
-  const finalScoreEl = document.getElementById("finalScore");
-  const finalBestEl = document.getElementById("finalBest");
-  const finalLevelEl = document.getElementById("finalLevel");
-  const pauseOverlay = document.getElementById("pauseOverlay");
+let best = 0;
+try {
+  const saved = Number(localStorage.getItem("riftRunner3DBest") || 0);
+  if (Number.isFinite(saved) && saved >= 0 && saved < 1000000000) best = Math.floor(saved);
+} catch (_) {}
+bestEl.textContent = best;
 
-  let best = 0;
-  try {
-    const saved = Number(localStorage.getItem("riftRunnerBest") || 0);
-    if (Number.isFinite(saved) && saved >= 0 && saved < 1e9) best = Math.floor(saved);
-  } catch (_) {}
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050816);
+scene.fog = new THREE.Fog(0x050816, 28, 105);
 
-  menuHighScoreEl.textContent = best;
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 180);
+camera.position.set(0, 5.2, 10.5);
 
-  const player = {
-    x: 170, y: groundY - 86, w: 46, h: 86,
-    vy: 0, grounded: true, anim: 0
-  };
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+gameScreen.appendChild(renderer.domElement);
 
-  let obstacles = [];
-  let pickups = [];
-  let particles = [];
-  let score = 0;
-  let energy = 0;
-  let level = 1;
-  let speed = 6;
-  let spawnTimer = 0;
-  let pickupTimer = 0;
-  let running = false;
-  let paused = false;
-  let last = 0;
-  let worldTime = 0;
+const hemi = new THREE.HemisphereLight(0x9bdfff, 0x090b18, 1.8);
+scene.add(hemi);
 
-  function show(name) {
-    Object.values(screens).forEach(s => s.classList.remove("active"));
-    screens[name].classList.add("active");
+const moon = new THREE.DirectionalLight(0xbbeaff, 2.4);
+moon.position.set(-8, 15, 12);
+moon.castShadow = true;
+moon.shadow.mapSize.set(1024, 1024);
+scene.add(moon);
+
+const neon = new THREE.PointLight(0x00d9ff, 18, 38);
+neon.position.set(0, 5, -12);
+scene.add(neon);
+
+const roadMat = new THREE.MeshStandardMaterial({ color: 0x0b1020, roughness: 0.82, metalness: 0.2 });
+const laneMat = new THREE.MeshStandardMaterial({ color: 0x3bdefa, emissive: 0x083f50, emissiveIntensity: 2.2 });
+const buildingMats = [
+  new THREE.MeshStandardMaterial({ color: 0x0b1329, roughness: .8, metalness: .2 }),
+  new THREE.MeshStandardMaterial({ color: 0x111b35, roughness: .7, metalness: .25 }),
+  new THREE.MeshStandardMaterial({ color: 0x17152f, roughness: .8, metalness: .15 })
+];
+
+const road = new THREE.Mesh(new THREE.PlaneGeometry(18, 180), roadMat);
+road.rotation.x = -Math.PI / 2;
+road.position.z = -70;
+road.receiveShadow = true;
+scene.add(road);
+
+const laneLines = [];
+for (const x of [-2.25, 2.25]) {
+  for (let i = 0; i < 18; i++) {
+    const mark = new THREE.Mesh(new THREE.BoxGeometry(.07, .025, 4.2), laneMat);
+    mark.position.set(x, .035, 8 - i * 10);
+    scene.add(mark);
+    laneLines.push(mark);
   }
+}
 
-  function resetGame() {
-    obstacles = [];
-    pickups = [];
-    particles = [];
-    score = 0;
-    energy = 0;
-    level = 1;
-    speed = 6;
-    spawnTimer = 0;
-    pickupTimer = 0;
-    worldTime = 0;
-    player.y = groundY - player.h;
-    player.vy = 0;
-    player.grounded = true;
-    player.anim = 0;
-    running = true;
-    paused = false;
-    pauseOverlay.classList.add("hidden");
-    show("game");
-    last = performance.now();
-    requestAnimationFrame(loop);
-  }
+const city = [];
+for (let i = 0; i < 42; i++) {
+  const side = i % 2 === 0 ? -1 : 1;
+  const depth = -8 - Math.floor(i / 2) * 5.3;
+  const width = 2.4 + (i * 7 % 13) / 5;
+  const height = 5 + (i * 11 % 25) / 2;
+  const building = new THREE.Mesh(
+    new THREE.BoxGeometry(width, height, 4 + (i % 3)),
+    buildingMats[i % buildingMats.length]
+  );
+  building.position.set(side * (8 + (i % 4) * 2.1), height / 2 - .1, depth);
+  building.castShadow = true;
+  building.receiveShadow = true;
+  scene.add(building);
+  city.push(building);
 
-  function jump() {
-    if (!running || paused || !player.grounded) return;
-    player.vy = -17;
-    player.grounded = false;
-    burst(player.x + 20, groundY, 8);
-  }
+  const strip = new THREE.Mesh(
+    new THREE.BoxGeometry(.09, Math.min(height * .7, 8), .08),
+    laneMat
+  );
+  strip.position.set(building.position.x + side * width * .51, height * .5, depth - 2.03);
+  scene.add(strip);
+}
 
-  function togglePause() {
-    if (!running) return;
-    paused = !paused;
-    pauseOverlay.classList.toggle("hidden", !paused);
-    if (!paused) last = performance.now();
-  }
+const rift = new THREE.Mesh(
+  new THREE.TorusGeometry(6.5, .16, 12, 64),
+  new THREE.MeshBasicMaterial({ color: 0x6f5cff, transparent: true, opacity: .65 })
+);
+rift.rotation.x = Math.PI / 2;
+rift.position.set(0, 9, -72);
+scene.add(rift);
 
-  function spawnObstacle() {
-    const tall = Math.random() < Math.min(.25 + level * .01, .45);
-    const h = tall ? 70 + Math.random() * 35 : 38 + Math.random() * 25;
-    const w = 32 + Math.random() * Math.min(32, 8 + level);
-    obstacles.push({x: W + 30, y: groundY - h, w, h});
-  }
+function makePlayer() {
+  const group = new THREE.Group();
 
-  function spawnPickup() {
-    const y = groundY - 90 - Math.random() * 110;
-    pickups.push({x: W + 20, y, r: 10, spin: Math.random() * 6.28});
-  }
+  const suit = new THREE.MeshStandardMaterial({ color: 0x247bd1, roughness: .45, metalness: .2 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xc6865b, roughness: .8 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x171b26, roughness: .5, metalness: .3 });
 
-  function burst(x, y, count) {
-    for (let i = 0; i < count; i++) {
-      particles.push({
-        x, y,
-        vx: (Math.random() - .5) * 4,
-        vy: (Math.random() - .5) * 4,
-        life: .5 + Math.random() * .5
-      });
-    }
-  }
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(.48, 1.05, 5, 12), suit);
+  body.position.y = 1.45;
+  body.castShadow = true;
+  group.add(body);
 
-  function update(dt) {
-    worldTime += dt;
-    score += dt * speed * .42;
-    level = Math.floor(score / 150) + 1;
-    speed = Math.min(15.5, 6 + (level - 1) * .5);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(.43, 20, 16), skin);
+  head.position.y = 2.62;
+  head.castShadow = true;
+  group.add(head);
 
-    player.vy += 0.9 * dt;
-    player.y += player.vy * dt;
-    if (player.y + player.h >= groundY) {
-      player.y = groundY - player.h;
-      player.vy = 0;
-      player.grounded = true;
-    }
-    player.anim += dt * (player.grounded ? speed * .06 : .02);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(.44, 16, 10, 0, Math.PI * 2, 0, Math.PI * .42), dark);
+  hair.position.y = 2.72;
+  group.add(hair);
 
-    spawnTimer += dt;
-    const delay = Math.max(42, 105 - level * 3.5);
-    if (spawnTimer >= delay) {
-      spawnTimer = 0;
-      spawnObstacle();
-      if (level >= 5 && Math.random() < .12) spawnObstacle();
-    }
+  const limbGeo = new THREE.CapsuleGeometry(.14, .75, 4, 8);
+  const leftArm = new THREE.Mesh(limbGeo, skin);
+  const rightArm = new THREE.Mesh(limbGeo, skin);
+  leftArm.position.set(-.58, 1.55, 0);
+  rightArm.position.set(.58, 1.55, 0);
+  leftArm.rotation.z = -.15;
+  rightArm.rotation.z = .15;
+  leftArm.castShadow = rightArm.castShadow = true;
+  group.add(leftArm, rightArm);
 
-    pickupTimer += dt;
-    if (pickupTimer >= 85) {
-      pickupTimer = 0;
-      spawnPickup();
-    }
+  const legGeo = new THREE.CapsuleGeometry(.17, .82, 4, 8);
+  const leftLeg = new THREE.Mesh(legGeo, dark);
+  const rightLeg = new THREE.Mesh(legGeo, dark);
+  leftLeg.position.set(-.25, .55, 0);
+  rightLeg.position.set(.25, .55, 0);
+  leftLeg.castShadow = rightLeg.castShadow = true;
+  group.add(leftLeg, rightLeg);
 
-    obstacles.forEach(o => o.x -= speed * dt);
-    pickups.forEach(p => { p.x -= speed * dt; p.spin += .12 * dt; });
-    particles.forEach(p => {
-      p.x += p.vx * dt * 2;
-      p.y += p.vy * dt * 2;
-      p.life -= .03 * dt;
-    });
+  const shoeGeo = new THREE.BoxGeometry(.42, .18, .75);
+  const leftShoe = new THREE.Mesh(shoeGeo, dark);
+  const rightShoe = new THREE.Mesh(shoeGeo, dark);
+  leftShoe.position.set(-.25, .08, -.13);
+  rightShoe.position.set(.25, .08, -.13);
+  leftShoe.castShadow = rightShoe.castShadow = true;
+  group.add(leftShoe, rightShoe);
 
-    obstacles = obstacles.filter(o => o.x + o.w > -50);
-    pickups = pickups.filter(p => p.x + p.r > -30);
-    particles = particles.filter(p => p.life > 0);
+  group.position.set(0, 0, 4);
+  group.userData = { leftArm, rightArm, leftLeg, rightLeg };
+  scene.add(group);
+  return group;
+}
 
-    collide();
-    collect();
-    updateHud();
-  }
+const player = makePlayer();
 
-  function collide() {
-    const a = {x: player.x + 9, y: player.y + 7, w: player.w - 18, h: player.h - 9};
-    for (const o of obstacles) {
-      if (a.x < o.x + o.w && a.x + a.w > o.x && a.y < o.y + o.h && a.y + a.h > o.y) {
-        gameOver();
-        return;
-      }
-    }
-  }
+let obstacles = [];
+let score = 0;
+let level = 1;
+let speed = 15;
+let lane = 1;
+let targetX = 0;
+let verticalVelocity = 0;
+let grounded = true;
+let spawnTimer = 0;
+let running = false;
+let paused = false;
+let last = performance.now();
 
-  function collect() {
-    const cx = player.x + player.w / 2;
-    const cy = player.y + player.h / 2;
-    pickups = pickups.filter(p => {
-      const dx = cx - p.x, dy = cy - p.y;
-      if (Math.hypot(dx, dy) < 30) {
-        energy++;
-        score += 25;
-        burst(p.x, p.y, 12);
-        return false;
-      }
-      return true;
-    });
-  }
+const laneX = [-4.5, 0, 4.5];
 
-  function updateHud() {
-    scoreEl.textContent = Math.floor(score);
-    levelEl.textContent = level;
-    energyEl.textContent = energy;
-  }
-
-  function gameOver() {
-    if (!running) return;
-    running = false;
-    const finalScore = Math.floor(score);
-    if (finalScore > best) {
-      best = finalScore;
-      try { localStorage.setItem("riftRunnerBest", String(best)); } catch (_) {}
-    }
-    finalScoreEl.textContent = finalScore;
-    finalBestEl.textContent = best;
-    finalLevelEl.textContent = level;
-    menuHighScoreEl.textContent = best;
-    show("over");
-  }
-
-  function draw() {
-    drawBackground();
-    drawPickups();
-    drawObstacles();
-    drawPlayer();
-    drawParticles();
-  }
-
-  function drawBackground() {
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, "#080b20");
-    g.addColorStop(.65, "#101737");
-    g.addColorStop(1, "#070a13");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-
-    ctx.fillStyle = "rgba(0,212,255,.08)";
-    ctx.beginPath();
-    ctx.arc(760, 130, 150 + Math.sin(worldTime * .03) * 15, 0, Math.PI * 2);
-    ctx.fill();
-
-    for (let i = 0; i < 18; i++) {
-      const x = ((i * 79 - worldTime * speed * .7) % (W + 80) + W + 80) % (W + 80);
-      const h = 60 + (i * 31) % 130;
-      ctx.fillStyle = i % 3 === 0 ? "#111a35" : "#0d142b";
-      ctx.fillRect(x, groundY - h, 55 + (i % 4) * 14, h);
-      ctx.fillStyle = "rgba(0,212,255,.16)";
-      for (let wy = groundY - h + 20; wy < groundY - 10; wy += 25) {
-        ctx.fillRect(x + 10, wy, 5, 8);
-      }
-    }
-
-    ctx.fillStyle = "#080b12";
-    ctx.fillRect(0, groundY, W, H - groundY);
-    ctx.fillStyle = "rgba(0,212,255,.25)";
-    ctx.fillRect(0, groundY, W, 3);
-
-    for (let x = -50; x < W + 100; x += 70) {
-      const sx = x - ((worldTime * speed * 1.8) % 70);
-      ctx.fillStyle = "rgba(255,255,255,.08)";
-      ctx.fillRect(sx, groundY + 35, 30, 3);
-    }
-  }
-
-  function drawPlayer() {
-    const x = player.x, y = player.y;
-    const run = player.grounded ? Math.sin(player.anim) : 0;
-    const leg1 = run * 17, leg2 = -run * 17;
-    const arm1 = -run * 11, arm2 = run * 11;
-
-    ctx.fillStyle = "rgba(0,0,0,.4)";
-    ctx.beginPath();
-    ctx.ellipse(x + 24, groundY + 5, 32, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.lineCap = "round";
-    ctx.lineWidth = 11;
-    ctx.strokeStyle = "#252b39";
-    ctx.beginPath();
-    ctx.moveTo(x + 18, y + 58);
-    ctx.lineTo(x + 8 + leg1, y + 84);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(x + 31, y + 58);
-    ctx.lineTo(x + 43 + leg2, y + 84);
-    ctx.stroke();
-
-    ctx.fillStyle = "#0b0d12";
-    ctx.beginPath();
-    ctx.ellipse(x + 7 + leg1, y + 86, 16, 6, 0, 0, Math.PI * 2);
-    ctx.ellipse(x + 44 + leg2, y + 86, 16, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = "#b87550";
-    ctx.lineWidth = 9;
-    ctx.beginPath();
-    ctx.moveTo(x + 10, y + 30);
-    ctx.lineTo(x - 2 + arm1, y + 51);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(x + 36, y + 30);
-    ctx.lineTo(x + 51 + arm2, y + 50);
-    ctx.stroke();
-
-    const body = ctx.createLinearGradient(x, y + 20, x + 40, y + 65);
-    body.addColorStop(0, "#40a9ff");
-    body.addColorStop(1, "#193f91");
-    ctx.fillStyle = body;
-    ctx.beginPath();
-    ctx.roundRect(x + 8, y + 22, 31, 42, 9);
-    ctx.fill();
-
-    ctx.fillStyle = "rgba(255,255,255,.18)";
-    ctx.fillRect(x + 14, y + 28, 4, 28);
-
-    ctx.fillStyle = "#b87550";
-    ctx.fillRect(x + 19, y + 14, 12, 12);
-
-    ctx.fillStyle = "#d79b6c";
-    ctx.beginPath();
-    ctx.arc(x + 25, y + 9, 19, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = "#191219";
-    ctx.beginPath();
-    ctx.arc(x + 25, y + 3, 19, Math.PI, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(x + 6, y + 3, 7, 15);
-
-    ctx.fillStyle = "#151822";
-    ctx.beginPath();
-    ctx.arc(x + 33, y + 10, 2.3, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = "#8e583f";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(x + 34, y + 18, 5, 0, Math.PI);
-    ctx.stroke();
-
-    ctx.fillStyle = "rgba(120,230,255,.35)";
-    ctx.beginPath();
-    ctx.arc(x + 12, y + 38, 3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  function drawObstacles() {
-    for (const o of obstacles) {
-      ctx.fillStyle = "rgba(0,0,0,.35)";
-      ctx.beginPath();
-      ctx.ellipse(o.x + o.w / 2, groundY + 5, o.w * .7, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      const g = ctx.createLinearGradient(o.x, o.y, o.x + o.w, o.y + o.h);
-      g.addColorStop(0, "#ff3f76");
-      g.addColorStop(1, "#6b164a");
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.roundRect(o.x, o.y, o.w, o.h, 7);
-      ctx.fill();
-
-      ctx.fillStyle = "rgba(255,255,255,.2)";
-      ctx.fillRect(o.x + 7, o.y + 8, 4, Math.max(10, o.h - 20));
-    }
-  }
-
-  function drawPickups() {
-    for (const p of pickups) {
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(Math.sin(p.spin) * .2);
-      ctx.shadowBlur = 18;
-      ctx.shadowColor = "#00eaff";
-      ctx.fillStyle = "#75f5ff";
-      ctx.beginPath();
-      ctx.moveTo(0, -12);
-      ctx.lineTo(10, 0);
-      ctx.lineTo(0, 12);
-      ctx.lineTo(-10, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  function drawParticles() {
-    for (const p of particles) {
-      ctx.globalAlpha = Math.max(0, p.life);
-      ctx.fillStyle = "#75f5ff";
-      ctx.fillRect(p.x, p.y, 3, 3);
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  function loop(now) {
-    if (!running) return;
-    const dt = Math.min(2, (now - last) / 16.6667);
-    last = now;
-    if (!paused) update(dt);
-    draw();
-    requestAnimationFrame(loop);
-  }
-
-  document.getElementById("playBtn").addEventListener("click", resetGame);
-  document.getElementById("againBtn").addEventListener("click", resetGame);
-  document.getElementById("menuBtn").addEventListener("click", () => show("menu"));
-  document.getElementById("howBtn").addEventListener("click", () => {
-    document.getElementById("howPanel").classList.toggle("hidden");
+function makeObstacle() {
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xff2f72,
+    emissive: 0x4a092b,
+    emissiveIntensity: 1.4,
+    roughness: .45,
+    metalness: .3
   });
-  document.getElementById("jumpBtn").addEventListener("pointerdown", e => {
+  const tall = Math.random() < Math.min(.18 + level * .015, .42);
+  const h = tall ? 2.5 + Math.random() * 1.2 : 1.3 + Math.random() * .6;
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2.1, h, 1.7), mat);
+  mesh.position.set(laneX[Math.floor(Math.random() * 3)], h / 2, -78);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  obstacles.push({ mesh, h });
+}
+
+function clearObstacles() {
+  obstacles.forEach(o => scene.remove(o.mesh));
+  obstacles = [];
+}
+
+function moveLane(direction) {
+  if (!running || paused) return;
+  lane = Math.max(0, Math.min(2, lane + direction));
+  targetX = laneX[lane];
+}
+
+function jump() {
+  if (!running || paused || !grounded) return;
+  grounded = false;
+  verticalVelocity = 10.5;
+}
+
+function reset() {
+  clearObstacles();
+  score = 0;
+  level = 1;
+  speed = 15;
+  lane = 1;
+  targetX = 0;
+  verticalVelocity = 0;
+  grounded = true;
+  spawnTimer = 0;
+  player.position.set(0, 0, 4);
+  player.rotation.set(0, 0, 0);
+  running = true;
+  paused = false;
+  pause.classList.add("hidden");
+  message.style.display = "none";
+  menu.classList.remove("active");
+  over.classList.remove("active");
+  gameScreen.classList.add("active");
+  last = performance.now();
+  requestAnimationFrame(loop);
+}
+
+function endGame() {
+  if (!running) return;
+  running = false;
+  const final = Math.floor(score);
+  if (final > best) {
+    best = final;
+    try { localStorage.setItem("riftRunner3DBest", String(best)); } catch (_) {}
+  }
+  finalScoreEl.textContent = final;
+  finalBestEl.textContent = best;
+  finalLevelEl.textContent = level;
+  bestEl.textContent = best;
+  gameScreen.classList.remove("active");
+  over.classList.add("active");
+}
+
+function togglePause() {
+  if (!running) return;
+  paused = !paused;
+  pause.classList.toggle("hidden", !paused);
+  if (!paused) last = performance.now();
+}
+
+function update(dt) {
+  score += dt * speed * .35;
+  level = Math.floor(score / 150) + 1;
+  speed = Math.min(34, 15 + (level - 1) * .9);
+
+  player.position.x += (targetX - player.position.x) * Math.min(1, dt * 9);
+
+  if (!grounded) {
+    verticalVelocity -= 25 * dt;
+    player.position.y += verticalVelocity * dt;
+    if (player.position.y <= 0) {
+      player.position.y = 0;
+      verticalVelocity = 0;
+      grounded = true;
+    }
+  }
+
+  const run = Math.sin(performance.now() * .012 * (speed / 15));
+  player.userData.leftLeg.rotation.x = run * .65;
+  player.userData.rightLeg.rotation.x = -run * .65;
+  player.userData.leftArm.rotation.x = -run * .45;
+  player.userData.rightArm.rotation.x = run * .45;
+
+  camera.position.x += (player.position.x * .22 - camera.position.x) * Math.min(1, dt * 4);
+  camera.lookAt(player.position.x * .08, 1.5, -5);
+
+  laneLines.forEach(m => {
+    m.position.z += speed * dt;
+    if (m.position.z > 12) m.position.z -= 180;
+  });
+
+  city.forEach((b, i) => {
+    b.position.z += speed * dt * .72;
+    if (b.position.z > 12) {
+      b.position.z -= 225;
+      const height = 5 + (i * 11 % 25) / 2;
+      b.scale.y = height / b.geometry.parameters.height;
+    }
+  });
+
+  rift.rotation.z += dt * .5;
+  rift.position.z += speed * dt * .35;
+  if (rift.position.z > 0) rift.position.z = -72;
+
+  spawnTimer += dt * 60;
+  const delay = Math.max(40, 90 - level * 2.2);
+  if (spawnTimer >= delay) {
+    spawnTimer = 0;
+    makeObstacle();
+  }
+
+  obstacles.forEach(o => {
+    o.mesh.position.z += speed * dt;
+  });
+
+  obstacles = obstacles.filter(o => {
+    if (o.mesh.position.z > 12) {
+      scene.remove(o.mesh);
+      return false;
+    }
+    return true;
+  });
+
+  const px = player.position.x;
+  const py = player.position.y + 1.1;
+  for (const o of obstacles) {
+    const dx = Math.abs(px - o.mesh.position.x);
+    const dy = Math.abs(py - (o.h / 2));
+    const dz = Math.abs(player.position.z - o.mesh.position.z);
+    if (dx < 1.35 && dy < (o.h / 2 + .9) && dz < 1.25) {
+      endGame();
+      break;
+    }
+  }
+
+  scoreEl.textContent = Math.floor(score);
+  levelEl.textContent = level;
+}
+
+function loop(now) {
+  if (!running) return;
+  const dt = Math.min(.04, (now - last) / 1000);
+  last = now;
+  if (!paused) update(dt);
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+}
+addEventListener("resize", resize);
+
+document.getElementById("playBtn").addEventListener("click", reset);
+document.getElementById("againBtn").addEventListener("click", reset);
+document.getElementById("menuBtn").addEventListener("click", () => {
+  running = false;
+  over.classList.remove("active");
+  gameScreen.classList.remove("active");
+  menu.classList.add("active");
+  bestEl.textContent = best;
+});
+document.getElementById("pauseBtn").addEventListener("click", togglePause);
+document.getElementById("resumeBtn").addEventListener("click", togglePause);
+document.getElementById("quitBtn").addEventListener("click", () => {
+  running = false;
+  paused = false;
+  pause.classList.add("hidden");
+  gameScreen.classList.remove("active");
+  menu.classList.add("active");
+});
+document.querySelectorAll("#touchControls button").forEach(button => {
+  button.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    if (button.dataset.jump) jump();
+    else moveLane(Number(button.dataset.lane));
+  });
+});
+addEventListener("keydown", e => {
+  if (e.code === "ArrowLeft" || e.code === "KeyA") moveLane(-1);
+  else if (e.code === "ArrowRight" || e.code === "KeyD") moveLane(1);
+  else if (e.code === "Space" || e.code === "ArrowUp") {
     e.preventDefault();
     jump();
-  });
-  document.getElementById("pauseBtn").addEventListener("click", togglePause);
-  document.getElementById("resumeBtn").addEventListener("click", togglePause);
-  document.getElementById("quitBtn").addEventListener("click", () => {
-    paused = false;
-    running = false;
-    pauseOverlay.classList.add("hidden");
-    show("menu");
-  });
-  document.addEventListener("keydown", e => {
-    if (e.code === "Space" || e.code === "ArrowUp") {
-      e.preventDefault();
-      jump();
-    } else if (e.code === "KeyP") {
-      togglePause();
-    }
-  });
+  } else if (e.code === "KeyP") togglePause();
+});
 
-  show("menu");
-})();
+renderer.render(scene, camera);
