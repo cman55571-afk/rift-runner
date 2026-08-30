@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="Rift Runner - an endless futuristic runner game.">
+  <title>Rift Runner</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="app">
+    <section id="menu" class="screen active">
+      <div class="menu-glow"></div>
+      <p class="eyebrow">A FUTURISTIC ENDLESS RUNNER</p>
+      <h1>RIFT <span>RUNNER</span></h1>
+      <p class="tagline">ESCAPE THE RIFT</p>
+      <div class="menu-buttons">
+        <button id="playBtn" class="primary">PLAY</button>
+        <button id="howBtn">HOW TO PLAY</button>
+      </div>
+      <div id="howPanel" class="panel hidden">
+        <p><b>SPACE / TAP</b> to jump</p>
+        <p>Collect energy, avoid hazards, and survive as the world gets faster.</p>
+      </div>
+      <p class="small">Your best score: <span id="menuHighScore">0</span></p>
+    </section>
+
+    <section id="gameScreen" class="screen">
+      <div id="hud">
+        <div>SCORE <b id="score">0</b></div>
+        <div>LEVEL <b id="level">1</b></div>
+        <div>ENERGY <b id="energy">0</b></div>
+        <button id="pauseBtn" aria-label="Pause">Ⅱ</button>
+      </div>
+      <canvas id="game" width="960" height="540"></canvas>
+      <div class="mobile-controls">
+        <button id="jumpBtn">JUMP</button>
+      </div>
+      <div id="pauseOverlay" class="overlay hidden">
+        <h2>PAUSED</h2>
+        <button id="resumeBtn" class="primary">RESUME</button>
+        <button id="quitBtn">QUIT</button>
+      </div>
+    </section>
+
+    <section id="gameOver" class="screen">
+      <p class="eyebrow">RUN ENDED</p>
+      <h2>RIFT COLLAPSED</h2>
+      <div class="results">
+        <div><span>SCORE</span><b id="finalScore">0</b></div>
+        <div><span>BEST</span><b id="finalBest">0</b></div>
+        <div><span>LEVEL</span><b id="finalLevel">1</b></div>
+      </div>
+      <button id="againBtn" class="primary">RUN AGAIN</button>
+      <button id="menuBtn">MAIN MENU</button>
+    </section>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>
